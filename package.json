@@ -1,0 +1,13 @@
+{
+  "name": "pi-record-proof-demo",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Pi -> Noir proof -> verifier server, synthetic record demo",
+  "scripts": {
+    "build:circuit": "bash scripts/build-circuit.sh",
+    "server": "node server/server.mjs",
+    "prove": "node scripts/prove.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

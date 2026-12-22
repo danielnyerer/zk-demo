@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "deviceId": 7,
+  "testCode": 2,
+  "unitCode": 1,
+  "observations": [
+    {
+      "value": 12345,
+      "scale": 2
+    }
+  ]
+}
