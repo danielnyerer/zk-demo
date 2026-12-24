@@ -1,7 +1,7 @@
 # Pi -> proof -> verifier: synthetic record demo
 
-This is stage 1 of your plan: **the Pi makes a proof, the server checks it**.
-There is no analyzer, no AI and no TEE. The data is synthetic.
+This is stage 1 of our MVP plan: **the Pi makes a proof, the server will then check it**.
+There is no analyzer, no AI and no TEE (Trusted Execution Environment). The data is synthetic.
 
 ```text
 fixtures/record.json
@@ -12,7 +12,7 @@ fixtures/record.json
    -> ACCEPTED / REJECTED
 ```
 
-## 1. What this proves, in one paragraph
+## 1. What this proves,
 
 The Pi sends four things: the record, a number called the commitment, a proof,
 and two version labels. The server does not trust any of them. It reads the
@@ -34,11 +34,12 @@ and it does not hide the data from the server.
 | **commitment** | a single number built from every field of the record. Change one field and the number changes. |
 | **verification key (vk)** | the key that checks proofs. It is **pinned**: the server keeps its own copy in `server/keys/vk` and the Pi never sends one. |
 | **pinned** | fixed to a known version or value. Small changes in a tool or a circuit change the vk. |
+|**analyser**| the machine in a medical laboratory that tests a patient’s sample and produces results.|
 
 ## 3. What the proof says
 
 > "This record uses the supported schema and the supported test and unit codes.
-> Its values are inside the defined limits. The proof is bound to this exact
+> Its values are inside the defined limits. And the proof is bound to this exact
 > record."
 
 The circuit checks these rules (`circuit/src/main.nr`):
@@ -81,7 +82,8 @@ The order of trust matters:
 So a Pi cannot send a good proof for record A and the record B it wants to
 claim. The proof is tied to the bytes the server actually received.
 
-The check is in `server/verify.mjs`, step 2. The Pi cannot send a key either:
+The check is in `server/verify.mjs`, 
+step 2. The Pi cannot send a key either:
 `VK_PATH` is a file on the server. If a Pi could send its own key, it could make
 its own circuit with no rules and prove anything. That is why the key is pinned
 and the hash is printed at startup.
@@ -259,9 +261,6 @@ The server stays on the laptop. The Pi only needs Node, `nargo` and `bb`.
 - Keep the endpoint on the local network. Do not expose it publicly.
 - The vk must travel with the server. If an attacker can replace
   `server/keys/vk`, the whole check means nothing. Compare its hash out of band.
-
-## 11. What is not done yet
-
 - Nothing has run on a real Pi. All timings are from x86.
 - There is no analyzer, no AI stage and no TEE.
 - There is no authentication on `/verify`, and no rate limit.
