@@ -1,7 +1,11 @@
-# Pi -> proof -> verifier: synthetic record demo
+# Pi -> proof -> verifier: synthetic blood count demo
 
 This is stage 1 of our MVP plan: **the Pi makes a proof, the server will then check it**.
 There is no analyzer, no AI and no TEE (Trusted Execution Environment). The data is synthetic.
+
+The record is a complete blood count (CBC): six analytes, each with a LOINC code
+and a UCUM unit. LOINC is the standard code for a lab test. UCUM is the standard
+code for a unit.
 
 ```text
 fixtures/record.json
@@ -12,7 +16,7 @@ fixtures/record.json
    -> ACCEPTED / REJECTED
 ```
 
-## 1. What this proves,
+## 1. What this proves
 
 The Pi sends four things: the record, a number called the commitment, a proof,
 and two version labels. The server does not trust any of them. It reads the
@@ -26,7 +30,11 @@ and it does not hide the data from the server.
 
 | word | what it means in this demo |
 | --- | --- |
-| **record** | the JSON object. One device reading, one value. |
+| **record** | the JSON object. One device reading of one blood count. |
+| **analyte** | one measured item in the blood count, for example white blood cells. |
+| **LOINC** | the standard code for a lab test. `718-7` means hemoglobin. |
+| **UCUM** | the standard code for a unit. `g/dL` means grams per decilitre. |
+| **panel** | the set of analytes measured together. Here it is the six-part blood count. |
 | **circuit** | the small program in `circuit/src/main.nr`. It takes the record fields as private inputs and does the checks. |
 | **witness** | the record fields in the form the circuit reads them. `nargo execute` writes it. It is **not** a proof. |
 | **proof** | the bytes from `bb prove`. They show that the circuit accepted a witness, without showing the witness. Here the record is sent anyway, so secrecy is not the point. |
@@ -34,29 +42,60 @@ and it does not hide the data from the server.
 | **commitment** | a single number built from every field of the record. Change one field and the number changes. |
 | **verification key (vk)** | the key that checks proofs. It is **pinned**: the server keeps its own copy in `server/keys/vk` and the Pi never sends one. |
 | **pinned** | fixed to a known version or value. Small changes in a tool or a circuit change the vk. |
-|**analyser**| the machine in a medical laboratory that tests a patient’s sample and produces results.|
+| **analyser** | the machine in a medical laboratory that tests a patient's sample and makes results. |
 
-## 3. What the proof says
+## 3. The record
 
-> "This record uses the supported schema and the supported test and unit codes.
-> Its values are inside the defined limits. And the proof is bound to this exact
-> record."
+`fixtures/record.json`, with one analyte shown:
+
+```json
+{
+  "schemaVersion": 2,
+  "deviceId": 7,
+  "panelCode": 1,
+  "analytes": [
+    { "loinc": "6690-2", "unitCode": 1, "value": 750, "scale": 2 },
+    ...
+  ]
+}
+```
+
+`value` is an integer. `value / 10^scale` is the number in the unit, so
+`750` with `scale` 2 means 7.50. The six analytes have a fixed order:
+
+| place | LOINC | analyte | unit | value | limits |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 6690-2 | white blood cells | 10*3/uL (1) | 7.50 | 0.10 to 500.00 |
+| 1 | 789-8 | red blood cells | 10*6/uL (2) | 4.80 | 0.10 to 10.00 |
+| 2 | 718-7 | hemoglobin | g/dL (3) | 14.30 | 0.10 to 30.00 |
+| 3 | 4544-3 | hematocrit | % (4) | 42.1 | 1.0 to 80.0 |
+| 4 | 777-3 | platelets | 10*3/uL (1) | 245.00 | 1.00 to 2000.00 |
+| 5 | 787-2 | mean cell volume | fL (5) | 87.7 | 20.0 to 200.0 |
+
+The order, the codes, the units, the scales and the limits all live in
+`ANALYTES` in `shared/record.mjs`. The circuit holds the same limits. Change one
+side, change the other, or every proof is rejected.
+
+## 4. What the proof says
+
+> "This record is a supported panel. Each analyte uses the LOINC and unit code
+> that belongs in its place. Each value is inside the reportable limit. And the
+> proof is bound to this exact record."
 
 The circuit checks these rules (`circuit/src/main.nr`):
 
-- `schema_version` is 1.
+- `schema_version` is 2 and `panel_code` is 1.
 - `device_id` is 0 to 65535.
-- `test_code` is 1, 2 or 3. `unit_code` is 1, 2 or 3.
-- `scale` is 0 to 6.
-- `value` is -1 000 000 to +1 000 000, after the shift.
-- Every field fits its bit width, so the packing below cannot mix two records.
+- In each of the six places: the unit code is the expected one, and the value is
+  inside the limit for that analyte.
+- Each value fits its 24-bit slot, so the packing below cannot mix two records.
 
-It does **not** say that a real analyzer made the data, or that the JSON parser
-worked correctly, or that the server never sees the data.
+It does **not** say that a real analyzer made the data, that the value is
+clinically right, or that the JSON parser worked correctly.
 
-## 4. The commitment, and why the server must rebuild it
+## 5. The commitment, and why the server must rebuild it
 
-The commitment is one number. First, shift the value so it is never negative:
+The commitment is one number. First, shift each value so it is never negative:
 
 ```text
 value_shifted = value + 1_000_001
@@ -65,8 +104,17 @@ value_shifted = value + 1_000_001
 Then pack the fields into one integer, mod the BN254 field:
 
 ```text
-schema | device(16) | test | unit | value_shifted(24) | scale
+bits 0-7    schema version
+bits 8-23   device id
+bits 24-31  panel code
+slot 0..5   start at bit 32 + 27*i:
+              +0..+23   value_shifted (24 bits)
+              +24..+26  unit code (3 bits)
 ```
+
+The highest bit in use is 193, so the number fits in one field element. Each of
+the six slots has its own value and unit, so the order of the analytes is part of
+the commitment. Swap two analytes and the number changes.
 
 `shared/record.mjs` builds it in JavaScript. `circuit/src/main.nr` builds the
 same number in Noir. The two layouts must stay identical.
@@ -74,21 +122,21 @@ same number in Noir. The two layouts must stay identical.
 The order of trust matters:
 
 1. The server receives the record.
-2. The server computes the commitment **from that record**.
-3. The server uses **that** number as the public input to `bb verify`.
-4. The Pi's own commitment is only compared. If it differs, the server rejects
+2. The server checks the schema, the codes and the limits.
+3. The server computes the commitment **from that record**.
+4. The server uses **that** number as the public input to `bb verify`.
+5. The Pi's own commitment is only compared. If it differs, the server rejects
    the package before it calls `bb`.
 
 So a Pi cannot send a good proof for record A and the record B it wants to
 claim. The proof is tied to the bytes the server actually received.
 
-The check is in `server/verify.mjs`, 
-step 2. The Pi cannot send a key either:
+The check is in `server/verify.mjs`, step 2. The Pi cannot send a key either:
 `VK_PATH` is a file on the server. If a Pi could send its own key, it could make
 its own circuit with no rules and prove anything. That is why the key is pinned
 and the hash is printed at startup.
 
-## 5. Steps
+## 6. Steps
 
 ### Step 1: toolchain (pinned)
 
@@ -111,16 +159,18 @@ this reason. The test does the same.
 npm run build:circuit
 ```
 
-Writes two things:
+Writes three things:
 
 - `circuit/target/record_proof.json`: the compiled circuit.
-- `server/keys/vk`: the verification key, plus its hash in `vk_hash`.
+- `server/keys/vk`: the verification key.
+- `server/keys/vk_hash`: the sha256 of `vk`, as text. The server prints the same
+  hash at startup and at `/health`, so you can compare it.
 
 This step exists to check a match. If you build on two machines, the vk file must
-be the same on both. Here it is always:
+be the same on both. For this six-part blood count circuit it is always:
 
 ```text
-5d8f3cee1a553749d145de154449fb40565e1f1ecd9e438ed70708d12389a742
+cc4cdb1c99bf3e3c80a12884f390d240ea5768f7d0e5d14e1567eee5fba471a9
 ```
 
 Compare it with `sha256sum server/keys/vk`. A different hash means a different
@@ -134,8 +184,9 @@ npm run server                    # listens on http://0.0.0.0:3100
 curl -s localhost:3100/health
 ```
 
-`/health` prints the circuit version and the vk hash. The server keeps running
-in that terminal by design. Use a second terminal for the next steps.
+`/health` prints the circuit version (`cbc_proof/v2`) and the vk hash. The server
+keeps running in that terminal by design. Use a second terminal for the next
+steps.
 
 ### Step 4: prove and send (the Pi step)
 
@@ -153,8 +204,11 @@ It prints the witness time, the **proof** time, the proof size, the commitment,
 and then the server answer. A good answer looks like:
 
 ```text
+witness built in 1443 ms (not a proof)
+proof generated in 182 ms, 14656 bytes
+commitment 0x000000000000000287a2d710fa1f581e87ccc3d1f5d07a21090f452f01000702
 server http://127.0.0.1:3100/verify -> 200
-{"status":"ACCEPTED","reasons":[],"ms":47}
+{"status":"ACCEPTED","reasons":[],"ms":52}
 ```
 
 ### Step 5: tests
@@ -163,51 +217,57 @@ server http://127.0.0.1:3100/verify -> 200
 npm test
 ```
 
-Six tests run. One uses the honest record and the proof for it. Five send
+Nine tests run. One uses the honest record and the proof for it. Eight send
 tampered or wrong input:
 
 | test | what it shows |
 | --- | --- |
-| valid record and proof | the honest path gives `ACCEPTED` |
-| value changed after proving | the rebuilt commitment no longer matches |
+| valid CBC record and proof | the honest path gives `ACCEPTED` |
+| one analyte value changed | the rebuilt commitment no longer matches |
+| analytes swapped | the LOINC check catches the wrong place |
 | wrong commitment | the claimed number is compared and rejected |
 | invalid proof bytes | `bb verify` fails on a damaged proof |
-| unsupported test code | the record fails the rules before any proof work |
-| wrong circuit version | the label must be `record_proof/v1` |
+| unsupported LOINC code | the record fails the rules before any proof work |
+| wrong unit for an analyte | the unit must belong to the analyte |
+| value outside the limit | the reportable limit is enforced |
+| wrong circuit version | the label must be `cbc_proof/v2` |
 
-The first four are the ones that matter for security. The last two are cheap
-label and policy checks.
+The first five are the ones that matter for security. The rest are cheap policy
+and label checks.
 
-## 6. What the numbers mean
+## 7. What the numbers mean
 
 Measured on the x86 development machine, not on a Pi:
 
 | step | time | note |
 | --- | --- | --- |
-| `nargo execute` (witness) | about 1 s | one time per record, not a proof |
+| `nargo execute` (witness) | about 1.4 s | one time per record, not a proof |
 | `bb prove` | about 0.2 s | this is the cost that moves to the Pi |
 | proof size | 14 656 bytes | the Pi must send this, so its uplink matters |
 | `bb verify` on the server | about 50 ms | cheap, so the server stays simple |
 
-Proof size is fixed by the circuit, not by the data. A larger proof costs more
-to send, and a bigger circuit costs more to prove. Both costs follow the
-circuit, so watch them when the circuit grows.
+Proof size follows the tool and the circuit, not the data. In this test the
+six-part blood count circuit gave the same 14 656 bytes as the older one-value
+circuit, because the two circuits have almost the same size. A much bigger
+circuit will grow the proof.
 
 This says nothing about the Pi. The Pi has an ARM CPU, less memory and possible
 throttling. Treat the ARM64 run as a go/no-go test, not as a detail.
 
-## 7. Problems you can hit
+## 8. Problems you can hit
 
 | message | cause | fix |
 | --- | --- | --- |
-| `UNC paths are not supported` and `C:\Windows\server\server.mjs` | WSL used the Windows `npm` | use the Linux Node, see section 8 |
+| `UNC paths are not supported` and `C:\Windows\server\server.mjs` | WSL used the Windows `npm` | use the Linux Node, see section 9 |
 | `build-circuit.sh failed`, `null !== 0` | the script had no execute permission | call it with `bash`, as the repo now does |
 | `command not found: nargo` or `bb` | toolchain is not on `PATH` | `export PATH="$HOME/.bb:$HOME/.nargo/bin:$PATH"`, or use `setup-toolchain.sh` |
 | `UltraHonk public inputs file size must be a multiple of 32 bytes` | the public input was sent as text | send 32 raw bytes, as `server/verify.mjs` does |
 | `proof verification failed` | other circuit, other tool version or other key | rebuild with the pinned versions and compare the vk hash |
 | `commitment mismatch` | the record and the proof do not belong together | expected: this is the binding check at work |
+| `unitCode must be 3 (g/dL) for 718-7` | the unit does not belong to the analyte | use the unit in section 3 |
+| `value must be an integer in [...]` | the value is outside the reportable limit | check the limit in section 3 |
 
-## 8. Windows and WSL
+## 9. Windows and WSL
 
 Run these commands inside WSL, and use the Linux Node. If WSL uses the Windows
 Node, `npm run server` fails with `UNC paths are not supported` and a path
@@ -235,7 +295,7 @@ new shell.
 `npm run server` stays in the terminal by design. Use a second terminal for
 `curl` and `node scripts/prove.mjs`.
 
-## 9. Move to the Pi
+## 10. Move to the Pi
 
 1. `uname -m` must print `aarch64` (64-bit OS).
 2. Run `bash scripts/setup-toolchain.sh` on the Pi. `bbup` installs the
@@ -250,19 +310,20 @@ new shell.
 
 The server stays on the laptop. The Pi only needs Node, `nargo` and `bb`.
 
-## 10. Limits of this demo
+## 11. Limits of this demo
 
 - The server receives the record. This proves **integrity binding**: the record
   and the proof belong together. It does not prove privacy from the server.
-- The record is synthetic. The limits and the allow-lists are made up.
+- The record is synthetic. The limits are made up. Real reportable limits come
+  from the lab that runs the analyzer.
 - A proof of this shape shows that the checks ran on the given numbers. It does
   not show where the numbers came from. That is what the later stages (analyzer
   signature, AI, TEE) are for.
+- The panel is fixed at six analytes in a fixed order. A different panel needs a
+  new schema, a new circuit and a new vk.
 - Keep the endpoint on the local network. Do not expose it publicly.
 - The vk must travel with the server. If an attacker can replace
   `server/keys/vk`, the whole check means nothing. Compare its hash out of band.
 - Nothing has run on a real Pi. All timings are from x86.
 - There is no analyzer, no AI stage and no TEE.
 - There is no authentication on `/verify`, and no rate limit.
-- The record holds one observation. More observations need a longer circuit and
-  a wider commitment.
