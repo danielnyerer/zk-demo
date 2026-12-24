@@ -38,17 +38,27 @@ const payload = (overrides = {}) => ({
   ...overrides,
 });
 
-test("valid record and proof are ACCEPTED", async () => {
+test("valid CBC record and proof are ACCEPTED", async () => {
   const result = await verifyPackage(payload());
   assert.deepEqual(result, { status: "ACCEPTED", reasons: [] });
 });
 
-test("value changed after proving is REJECTED", async () => {
+test("one analyte value changed after proving is REJECTED", async () => {
   const tampered = structuredClone(fixture);
-  tampered.observations[0].value += 1;
+  tampered.analytes[4].value += 1; // platelets
   const result = await verifyPackage(payload({ record: tampered }));
   assert.equal(result.status, "REJECTED");
   assert.match(result.reasons.join(" "), /commitment mismatch/);
+});
+
+test("analytes swapped after proving are REJECTED", async () => {
+  const tampered = structuredClone(fixture);
+  const a = tampered.analytes[0];
+  tampered.analytes[0] = tampered.analytes[1];
+  tampered.analytes[1] = a;
+  const result = await verifyPackage(payload({ record: tampered }));
+  assert.equal(result.status, "REJECTED");
+  assert.match(result.reasons.join(" "), /loinc must be/);
 });
 
 test("wrong commitment is REJECTED", async () => {
@@ -65,15 +75,31 @@ test("invalid proof bytes are REJECTED", async () => {
   assert.match(result.reasons.join(" "), /proof verification failed/);
 });
 
-test("unsupported test code is REJECTED", async () => {
+test("unsupported LOINC code is REJECTED", async () => {
   const tampered = structuredClone(fixture);
-  tampered.testCode = 9;
+  tampered.analytes[2].loinc = "1234-5";
   const result = await verifyPackage(payload({ record: tampered }));
   assert.equal(result.status, "REJECTED");
-  assert.match(result.reasons.join(" "), /testCode not supported/);
+  assert.match(result.reasons.join(" "), /718-7/);
+});
+
+test("wrong unit for an analyte is REJECTED", async () => {
+  const tampered = structuredClone(fixture);
+  tampered.analytes[2].unitCode = 1; // hemoglobin in 10*3/uL
+  const result = await verifyPackage(payload({ record: tampered }));
+  assert.equal(result.status, "REJECTED");
+  assert.match(result.reasons.join(" "), /unitCode must be 3/);
+});
+
+test("value outside the reportable limit is REJECTED", async () => {
+  const tampered = structuredClone(fixture);
+  tampered.analytes[1].value = 9900; // red blood cells 99.00, limit is 10.00
+  const result = await verifyPackage(payload({ record: tampered }));
+  assert.equal(result.status, "REJECTED");
+  assert.match(result.reasons.join(" "), /value must be an integer in/);
 });
 
 test("proof from a different circuit version is REJECTED", async () => {
-  const result = await verifyPackage(payload({ circuitVersion: "record_proof/v0" }));
+  const result = await verifyPackage(payload({ circuitVersion: "record_proof/v1" }));
   assert.equal(result.status, "REJECTED");
 });

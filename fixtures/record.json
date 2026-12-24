@@ -1,12 +1,13 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "deviceId": 7,
-  "testCode": 2,
-  "unitCode": 1,
-  "observations": [
-    {
-      "value": 12345,
-      "scale": 2
-    }
+  "panelCode": 1,
+  "analytes": [
+    { "loinc": "6690-2", "unitCode": 1, "value": 750, "scale": 2 },
+    { "loinc": "789-8", "unitCode": 2, "value": 480, "scale": 2 },
+    { "loinc": "718-7", "unitCode": 3, "value": 1430, "scale": 2 },
+    { "loinc": "4544-3", "unitCode": 4, "value": 421, "scale": 1 },
+    { "loinc": "777-3", "unitCode": 1, "value": 24500, "scale": 2 },
+    { "loinc": "787-2", "unitCode": 5, "value": 877, "scale": 1 }
   ]
 }

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "Pi -> Noir proof -> verifier server, synthetic record demo",
+  "description": "Pi -> Noir proof -> verifier server, synthetic blood count demo",
   "scripts": {
     "build:circuit": "bash scripts/build-circuit.sh",
     "server": "node server/server.mjs",
