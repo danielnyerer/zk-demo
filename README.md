@@ -1,5 +1,9 @@
 # Pi -> proof -> verifier: synthetic blood count demo
 
+> **New here? Start with [`GUIDE.md`](GUIDE.md)** — a step-by-step walkthrough
+> of the whole process (concepts, install, build, prove, tamper experiments,
+> moving to the Pi). This README is the reference underneath it.
+
 This is stage 1 of our MVP plan: **the Pi makes a proof, the server will then check it**.
 There is no analyzer, no AI and no TEE (Trusted Execution Environment). The data is synthetic.
 
@@ -166,16 +170,21 @@ Writes three things:
 - `server/keys/vk_hash`: the sha256 of `vk`, as text. The server prints the same
   hash at startup and at `/health`, so you can compare it.
 
-This step exists to check a match. If you build on two machines, the vk file must
-be the same on both. For this six-part blood count circuit it is always:
+This step exists to check a match. If you build on two machines with the pinned
+toolchain, the vk file must be the same on both — so compare the two machines'
+hashes with each other:
 
-```text
-cc4cdb1c99bf3e3c80a12884f390d240ea5768f7d0e5d14e1567eee5fba471a9
+```bash
+cat server/keys/vk_hash
+sha256sum server/keys/vk   # must print the same hash
 ```
 
-Compare it with `sha256sum server/keys/vk`. A different hash means a different
-circuit or a different tool version, and the server will reject every proof.
-Keep `server/keys/vk` with the server only.
+There is no magic constant to memorise: the correct hash is whatever your
+pinned build produces, and `build-circuit.sh` now writes it to `vk_hash`
+(it previously did not, and the committed `vk`/`vk_hash` pair had drifted
+apart — regenerate both with this step before trusting either). A hash that
+differs between two pinned builds means a different circuit or tool version,
+and the server will reject every proof. Keep `server/keys/vk` with the server only.
 
 ### Step 3: run the server
 
@@ -217,8 +226,10 @@ server http://127.0.0.1:3100/verify -> 200
 npm test
 ```
 
-Nine tests run. One uses the honest record and the proof for it. Eight send
-tampered or wrong input:
+Sixteen tests run in total. One uses the honest record and the proof for it.
+Eight send tampered or wrong input (`test/verify.test.mjs`, needs nargo + bb).
+Seven more (`test/record.test.mjs`, run anytime with `npm run test:record`)
+cover the record rules and the pinned commitment value with no toolchain at all:
 
 | test | what it shows |
 | --- | --- |

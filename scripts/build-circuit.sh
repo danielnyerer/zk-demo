@@ -11,6 +11,10 @@ echo "bb:    $(bb --version)"
 (cd circuit && nargo compile)
 mkdir -p server/keys
 bb write_vk -b circuit/target/record_proof.json -o server/keys
-sha256sum server/keys/vk
+test -s server/keys/vk
+# Record the hash of the key we just built. The server prints this at startup
+# (server/verify.mjs, vkHash) and at /health, so the two must agree.
+sha256sum server/keys/vk | cut -d' ' -f1 > server/keys/vk_hash
+echo "vk sha256: $(cat server/keys/vk_hash)"
 
-echo "done: circuit/target/record_proof.json, server/keys/vk"
+echo "done: circuit/target/record_proof.json, server/keys/vk, server/keys/vk_hash"

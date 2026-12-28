@@ -5,9 +5,12 @@
   "version": "0.1.0",
   "description": "Pi -> Noir proof -> verifier server, synthetic blood count demo",
   "scripts": {
+    "setup": "bash scripts/setup-toolchain.sh",
     "build:circuit": "bash scripts/build-circuit.sh",
     "server": "node server/server.mjs",
     "prove": "node scripts/prove.mjs",
-    "test": "node --test test/*.test.mjs"
+    "demo": "node scripts/demo.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:record": "node --test test/record.test.mjs"
   }
 }
