@@ -280,6 +280,23 @@ throttling. Treat the ARM64 run as a go/no-go test, not as a detail.
 
 ## 9. Windows and WSL
 
+**Save the project folder inside the WSL filesystem** — e.g. `~/zk-demo`
+(`/home/<you>/zk-demo`) — **not** on the Windows drive (`/mnt/c/...`).
+The toolchain (`nargo`/`bb`), the `bash` scripts, file permissions and
+`sha256sum` are all Linux tools; a folder on `/mnt/c/` is slow, can mangle
+permissions and line endings, and tends to make WSL reach for the Windows
+Node/npm. If you already unzipped/cloned it onto `C:\`, move it with:
+
+```bash
+mv /mnt/c/Users/<you>/zk-demo ~/zk-demo   # adjust the source path
+cd ~/zk-demo && pwd                       # must print /home/<you>/zk-demo
+```
+
+(Clone directly into WSL instead: `cd ~ && git clone ...` — see GUIDE.md.)
+In Windows Explorer the same folder appears at
+`\\wsl$\<distro>\home\<you>\zk-demo`; in VS Code, opening it from inside WSL
+(`code .`) keeps the editor attached to the Linux side.
+
 Run these commands inside WSL, and use the Linux Node. If WSL uses the Windows
 Node, `npm run server` fails with `UNC paths are not supported` and a path
 `C:\Windows\server\server.mjs`.

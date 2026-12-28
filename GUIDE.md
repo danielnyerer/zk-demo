@@ -103,6 +103,8 @@ proof fails verification. So this project pins an exact pair:
 ```bash
 node --version      # need v22-ish (this repo uses import.meta.dirname, Node ≥ 21)
 uname -m            # record this: x86_64 (laptop) or aarch64 (Pi)
+pwd                 # Windows/WSL: must be /home/<you>/… — save the folder INSIDE
+                    # WSL (~), not on /mnt/c/ (the Windows drive). See README §9.
 which -a node npm   # on Windows/WSL: a /mnt/c/ path = Windows Node — fix it (README §9)
 ```
 
